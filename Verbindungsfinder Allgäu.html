@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Verbindungsfinder Allgäu</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: nüchternes Werkzeug für Pendler, schnell lesbar
+   IDEA: Abfahrtstafel am Bahnsteig – die beste Verbindung steht oben
+   PICTURE: die Ergebnisliste selbst, große hängende Zeiten
+   COLOUR and TYPE: Petrol-Band, weißer Grund, Signal-Orange; Barlow (Beschilderung)
+   LAYOUT: eine ruhige Spalte, Formular oben, Ergebnisse darunter */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1a1f);--ink:light-dark(#10202a,#e8f0f2);--mut:light-dark(#5b6b73,#93a7ae);--pet:#0f5a6b;--acc:#e8590c;--card:light-dark(#f3f7f8,#14262d);--line:light-dark(#d9e3e6,#22404a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--pet);color:#fff;padding:22px max(5vw,16px) 18px}
+h1{font:700 clamp(28px,6vw,40px)/1.05 "Barlow Condensed",sans-serif;margin:0 0 4px}
+header p{margin:0;opacity:.85;font-size:15px}
+main{max-width:760px;margin:0 auto;padding:18px max(4vw,14px) 40px}
+form{display:grid;gap:10px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+label{font-size:13px;color:var(--mut);display:grid;gap:3px}
+input,button{font:inherit;font-size:16px;min-height:44px;border-radius:8px}
+input{border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 10px;width:100%}
+input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.full{grid-column:1/-1}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button{border:0;padding:0 16px;cursor:pointer;font-weight:600}
+.go{background:var(--acc);color:#fff;flex:1}
+.sec{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+#status{margin:16px 0 8px;color:var(--mut);font-size:15px;min-height:22px}
+#status.err{color:#c92a2a}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0;position:relative}
+.card.best{border:2px solid var(--acc)}
+.top{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.t{font:700 30px/1 "Barlow Condensed",sans-serif;white-space:nowrap}
+.dur{color:var(--mut);white-space:nowrap}
+.badge{font-size:13px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--pet);color:#fff;white-space:nowrap}
+.best .badge.b{background:var(--acc)}
+.via{font-size:13px;color:var(--mut);margin-top:2px}
+ol{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+li{display:grid;grid-template-columns:52px 22px minmax(0,1fr);gap:8px;align-items:start;font-size:15px}
+li .hm{font-weight:600;text-align:right;white-space:nowrap}
+li svg{width:20px;height:20px;margin-top:1px}
+.del{color:#c92a2a;font-weight:600}.ok{color:#2b8a3e}
+.chg{font-size:13px;color:var(--mut);padding-left:82px}
+.chg.tight{color:#c92a2a;font-weight:600}
+details{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
+summary{cursor:pointer;font-weight:600;min-height:32px}
+footer{font-size:13px;color:var(--mut);max-width:760px;margin:0 auto;padding:0 max(4vw,14px) 30px}
+footer a{color:inherit}
+@media(max-width:600px){form{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header><h1>Verbindungsfinder</h1><p>Prüft direkt und über jeden Umsteigeort und zeigt die schnellste Verbindung oben.</p></header>
+<main>
+<form id="f">
+  <label>Von<input id="from" autocomplete="off"></label>
+  <label>Nach<input id="to" autocomplete="off"></label>
+  <label class="full">Umsteigeorte zum Ausprobieren (mit ; trennen)<input id="vias" autocomplete="off"></label>
+  <label>Datum<input id="date" type="date"></label>
+  <label>Abfahrt ab<input id="time" type="time"></label>
+  <div class="row full">
+    <button class="go" type="submit">Beste Verbindung suchen</button>
+    <button class="sec" type="button" id="swap" aria-label="Richtung tauschen">⇅ Rückweg</button>
+    <button class="sec" type="button" id="now">Jetzt</button>
+  </div>
+</form>
+<div id="status"></div>
+<div id="res"></div>
+<div class="row" id="more" hidden><button class="sec" type="button" id="later">Später (+1 h)</button></div>
+<details><summary>So funktioniert's</summary>
+<p>Für jede Suche fragt die App mehrere Varianten ab: eine normale Suche sowie je eine Suche mit erzwungenem Umstieg in jedem eingetragenen Ort (z. B. Bus bis Oberstaufen → Zug, oder Bus bis Immenstadt → Zug). Alle Ergebnisse werden zusammengeführt, Duplikate entfernt und nach Ankunftszeit sortiert. Bei gleicher Ankunft gewinnt die spätere Abfahrt, danach weniger Umstiege.</p>
+<p>Umstiege unter 4 Minuten werden rot markiert. Echtzeit-Verspätungen erscheinen, wenn der Verkehrsverbund sie liefert. Deine Eingaben bleiben in diesem Browser gespeichert.</p>
+</details>
+</main>
+<footer>Fahrplandaten: <a href="https://transitous.org/sources/">Transitous und seine Datenquellen</a> (MOTIS, © OpenStreetMap-Mitwirkende). Freier, ehrenamtlicher Dienst – bitte nur für eigene Suchen nutzen.</footer>
+<script>
+{
+const API='https://api.transitous.org/api';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DEF={from:'Knechtenhofen, Oberstaufen',to:'Kempten (Allgäu) Hbf',vias:'Oberstaufen Bahnhof; Immenstadt'};
+let store={};try{store=JSON.parse(localStorage.getItem('vf')||'{}')}catch(e){}
+let geoCache={};try{geoCache=JSON.parse(localStorage.getItem('vf-geo')||'{}')}catch(e){}
+const save=()=>{try{localStorage.setItem('vf',JSON.stringify({from:$('from').value,to:$('to').value,vias:$('vias').value}));localStorage.setItem('vf-geo',JSON.stringify(geoCache))}catch(e){}};
+for(const k of ['from','to','vias'])$(k).value=store[k]??DEF[k];
+const pad=n=>String(n).padStart(2,'0');
+const setNow=()=>{const d=new Date();$('date').value=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;$('time').value=`${pad(d.getHours())}:${pad(d.getMinutes())}`};
+setNow();
+const hm=iso=>{const d=new Date(iso);return `${pad(d.getHours())}:${pad(d.getMinutes())}`};
+const mins=(a,b)=>Math.round((new Date(b)-new Date(a))/60000);
+const fmtDur=m=>m>=60?`${Math.floor(m/60)} h ${pad(m%60)} min`:`${m} min`;
+const status=(t,err)=>{$('status').textContent=t;$('status').className=err?'err':''};
+
+// Haltestelle per Name finden (bevorzugt Allgäu), Ergebnis wird gespeichert
+async function stop(name){
+  const key=name.trim().toLowerCase();
+  if(geoCache[key])return geoCache[key];
+  const r=await fetch(`${API}/v1/geocode?text=${encodeURIComponent(name)}&type=STOP&language=de`);
+  if(!r.ok)throw new Error(`Haltestellensuche „${name}“: HTTP ${r.status}`);
+  const list=await r.json();
+  const stops=list.filter(m=>m.type==='STOP');
+  const near=stops.find(m=>m.lat>47.2&&m.lat<48.2&&m.lon>9.6&&m.lon<10.9);
+  const m=near||stops[0];
+  if(!m)throw new Error(`Keine Haltestelle für „${name}“ gefunden`);
+  return geoCache[key]={id:m.id,name:m.name};
+}
+
+async function plan(from,to,via,when){
+  const p=new URLSearchParams({fromPlace:from.id,toPlace:to.id,time:when.toISOString(),arriveBy:'false',detailedTransfers:'false',numItineraries:'5',language:'de'});
+  if(via)p.set('via',via.id);
+  for(const v of ['v5','v4','v1']){
+    const r=await fetch(`${API}/${v}/plan?${p}`);
+    if(r.status===404)continue;
+    if(!r.ok)throw new Error(`Routing HTTP ${r.status}`);
+    const j=await r.json();
+    return (j.itineraries||[]).map(it=>({...it,via:via?via.name:null}));
+  }
+  return [];
+}
+
+const RAIL=/RAIL|TRAIN|LONG_DISTANCE|HIGHSPEED|SUBURBAN|METRO|NIGHT/;
+const icon=mode=>mode==='WALK'
+ ?'<svg viewBox="0 0 24 24" fill="currentColor" aria-label="Fußweg"><circle cx="13" cy="4" r="2"/><path d="M9.5 21l2-7 2.5 2v5h2v-6.5l-2.5-2.3.8-3.6A6 6 0 0 0 19 11V9a4 4 0 0 1-3.4-2l-1-1.6A2 2 0 0 0 12 4.6L7 6.7V11h2V8l1.8-.7L9.3 15 7.5 21z"/></svg>'
+ :RAIL.test(mode)
+ ?'<svg viewBox="0 0 24 24" fill="#0f5a6b" aria-label="Zug"><path d="M12 2C8 2 4 2.5 4 6v9.5A3.5 3.5 0 0 0 7.5 19L6 20.5v.5h2l2-2h4l2 2h2v-.5L16.5 19a3.5 3.5 0 0 0 3.5-3.5V6c0-3.5-4-4-8-4zM7.5 17a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM11 10H6V6h5zm2 0V6h5v4zm3.5 7a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>'
+ :'<svg viewBox="0 0 24 24" fill="#e8590c" aria-label="Bus"><path d="M4 16c0 .9.4 1.7 1 2.2V20a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1.8c.6-.5 1-1.3 1-2.2V6c0-3.5-3.6-4-8-4S4 2.5 4 6zm3.5 1a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm9 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM18 11H6V6h12z"/></svg>';
+
+const delay=(real,sched)=>{if(!real||!sched)return '';const d=mins(sched,real);return d>0?` <span class="del">+${d}</span>`:d===0?' <span class="ok">pünktl.</span>':''};
+const line=l=>esc(l.displayName||l.routeShortName||l.tripShortName||'');
+
+function render(list){
+  if(!list.length){$('res').innerHTML='';status('Keine Verbindung im Suchzeitraum gefunden.',true);return}
+  $('res').innerHTML=list.map((it,i)=>{
+    const tr=it.legs.filter(l=>l.mode!=='WALK');
+    let rows='';
+    it.legs.forEach((l,k)=>{
+      if(l.mode==='WALK'&&mins(l.startTime,l.endTime)<2)return;
+      const what=l.mode==='WALK'?`Fußweg ${mins(l.startTime,l.endTime)} min`:`<b>${line(l)}</b> → ${esc(l.headsign||l.to.name)}`;
+      rows+=`<li><span class="hm">${hm(l.startTime)}${delay(l.startTime,l.scheduledStartTime)}</span>${icon(l.mode)}<span>${esc(l.from.name)} · ${what}</span></li>`;
+      const ti=tr.indexOf(l);
+      if(ti>-1&&ti<tr.length-1){const b=mins(l.endTime,tr[ti+1].startTime);rows+=`<li class="chg${b<4?' tight':''}" style="display:block">Umstieg in ${esc(l.to.name)}: ${b} min${b<4?' – knapp!':''}</li>`}
+    });
+    rows+=`<li><span class="hm">${hm(it.endTime)}</span><span></span><span><b>${esc(it.legs.at(-1).to.name)}</b> an</span></li>`;
+    const d=Math.round(it.duration/60);
+    return `<article class="card${i===0?' best':''}"><div class="top"><span class="t">${hm(it.startTime)} → ${hm(it.endTime)}</span><span class="dur">${fmtDur(d)} · ${it.transfers} Umstieg${it.transfers===1?'':'e'}</span>${i===0?'<span class="badge b">Beste</span>':''}</div><div class="via">${it.via?`Gefunden über ${esc(it.via)}`:'Gefunden in der Normalsuche'}</div><ol>${rows}</ol></article>`;
+  }).join('');
+}
+
+let lastWhen=null;
+async function search(when){
+  lastWhen=when;save();
+  $('more').hidden=true;
+  try{
+    status('Suche Haltestellen …');
+    const from=await stop($('from').value),to=await stop($('to').value);
+    const vias=$('vias').value.split(';').map(s=>s.trim()).filter(Boolean);
+    const viaStops=[];for(const v of vias)viaStops.push(await stop(v));
+    save();
+    status(`Prüfe ${viaStops.length+1} Varianten …`);
+    const results=await Promise.allSettled([plan(from,to,null,when),...viaStops.map(v=>plan(from,to,v,when))]);
+    const failed=results.filter(r=>r.status==='rejected');
+    let all=results.flatMap(r=>r.status==='fulfilled'?r.value:[]);
+    // Duplikate entfernen (gleiche Fahrten), Ausgangszeit beachten
+    const seen=new Map();
+    for(const it of all){
+      const sig=it.legs.filter(l=>l.mode!=='WALK').map(l=>line(l)+l.startTime).join('|');
+      if(!seen.has(sig)||(seen.get(sig).via&&!it.via))seen.set(sig,it);
+    }
+    all=[...seen.values()].filter(it=>new Date(it.startTime)>=new Date(when.getTime()-60000));
+    all.sort((a,b)=>new Date(a.endTime)-new Date(b.endTime)||new Date(b.startTime)-new Date(a.startTime)||a.transfers-b.transfers);
+    all=all.slice(0,8);
+    render(all);
+    if(all.length)status(`${from.name} → ${to.name}: ${all.length} Verbindungen${failed.length?` (${failed.length} Variante(n) fehlgeschlagen)`:''}`,false);
+    $('more').hidden=!all.length;
+  }catch(e){
+    status(`Fehler: ${e.message}. Falls „Failed to fetch“: Seite über http(s) öffnen statt als lokale Datei, oder Internetverbindung prüfen.`,true);
+  }
+}
+const formWhen=()=>new Date(`${$('date').value}T${$('time').value||'00:00'}`);
+$('f').addEventListener('submit',e=>{e.preventDefault();search(formWhen())});
+$('now').addEventListener('click',()=>{setNow();search(formWhen())});
+$('later').addEventListener('click',()=>{const w=new Date(lastWhen.getTime()+3600000);$('date').value=`${w.getFullYear()}-${pad(w.getMonth()+1)}-${pad(w.getDate())}`;$('time').value=`${pad(w.getHours())}:${pad(w.getMinutes())}`;search(w)});
+$('swap').addEventListener('click',()=>{const a=$('from').value;$('from').value=$('to').value;$('to').value=a;save()});
+}
+</script>
+</body>
+</html>
